@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      # Unit tests plus the integration tests, which run against real
+      # PostgreSQL and Redis containers through Testcontainers.
+      - name: Verify
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -ntp verify
+
+      - name: Test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: target/surefire-reports
+          if-no-files-found: ignore
+
+      - name: OpenAPI contract
+        uses: actions/upload-artifact@v4
+        with:
+          name: openapi
+          path: target/openapi/openapi.json
+          if-no-files-found: error
+
+  docs:
+    name: Publish API docs
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: openapi
+          path: docs/api
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs/api
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
