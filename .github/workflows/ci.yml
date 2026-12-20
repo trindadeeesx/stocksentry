@@ -48,6 +48,29 @@ jobs:
           path: target/openapi/openapi.json
           if-no-files-found: error
 
+  compose:
+    name: Docker Compose smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Builds the image and starts PostgreSQL, Redis and the API, then checks health.
+      - name: Start the stack
+        run: docker compose up -d --build --wait --wait-timeout 300 postgres redis app
+
+      - name: Health check
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/actuator/health | grep -q UP; then exit 0; fi
+            sleep 3
+          done
+          docker compose logs app
+          exit 1
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v
+
   docs:
     name: Publish API docs
     needs: test
