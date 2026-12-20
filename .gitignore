@@ -5,6 +5,7 @@ target/
 !**/src/test/**/target/
 
 application-*.yml
+!src/test/resources/application-test.yml
 !application.yml
 !application-prod.yml
 

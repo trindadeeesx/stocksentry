@@ -1,189 +1,97 @@
 # StockSentry
 
-Sistema de controle de estoque com suporte a multi-tenant, alertas automáticos e notificações (email e push).
+[![CI](https://github.com/trindadeeesx/stocksentry/actions/workflows/ci.yml/badge.svg)](https://github.com/trindadeeesx/stocksentry/actions/workflows/ci.yml)
+[![API docs](https://img.shields.io/badge/API%20docs-OpenAPI-85ea2d)](https://trindadeeesx.github.io/stocksentry/)
 
-## 🚀 Tecnologias
+Multi-tenant inventory API for small businesses. It records every stock movement, detects
+when a product drops below its minimum, and alerts the team by e-mail, Web Push and a live
+Server-Sent Events stream.
 
-* Java 25
-* Spring Boot 4
-* Spring Security (JWT)
-* PostgreSQL
-* Redis (cache)
-* Flyway (migrations)
-* Web Push (VAPID)
-* Resend (email)
+**[API reference](https://trindadeeesx.github.io/stocksentry/)** · generated from the running
+application in CI and published to GitHub Pages.
 
----
+## Problems it solves
 
-## 📦 Funcionalidades
+| Problem | How it is handled |
+|---|---|
+| Two cashiers sell the last unit at the same time | Movements lock the product row (`SELECT … FOR UPDATE`) and `Product` carries `@Version`. An integration test fires concurrent exits and entries against a real PostgreSQL and proves no overselling and no lost updates. |
+| An alert fires for a sale that was rolled back | Alerts are published with `@TransactionalEventListener(AFTER_COMMIT)` and run `@Async`, so they only leave after the movement is committed. |
+| A product flapping around its minimum spams the team | An atomic cooldown (`claimAlertSlot`) lets one alert through per window; going back above the minimum resets it. |
+| One company sees another company's data | Every query is scoped by tenant, including cache keys and destructive operations. |
+| Abuse of public or expensive endpoints | Rate limits on sign-up (per IP), report e-mails (per company) and SSE tickets/streams. |
+| Long-lived tokens in SSE URLs | The stream takes a single-use ticket that expires in 30 s instead of the JWT. |
 
-* Multi-tenant por empresa
-* Cadastro e gestão de produtos
-* Movimentação de estoque (entrada, saída, ajuste)
-* Detecção de estoque crítico
-* Alertas automáticos (email e push)
-* Histórico de movimentações
-* Cache com Redis
+## Architecture
 
----
+```mermaid
+flowchart LR
+    client[Web / mobile client] -->|JWT| api[Spring Boot API]
+    client -. SSE ticket .-> api
+    api --> pg[(PostgreSQL<br/>Flyway migrations)]
+    api --> redis[(Redis<br/>cache)]
+    api -->|after commit, async| alerts[Alert service]
+    alerts --> mail[Resend e-mail]
+    alerts --> push[Web Push / VAPID]
+    alerts --> sse[SSE hub]
+```
 
-## ⚙️ Como rodar o projeto
+The code follows a layered layout: `domain` (entities and events), `application`
+(use cases and rules), `infraestructure` (persistence, cache, mail, security) and `web`
+(controllers, DTOs and the error contract).
 
-### Pré-requisitos
+## Stack
 
-* Java 25
-* PostgreSQL
-* Redis
+Java 21 · Spring Boot 4 · Spring Security with JWT · Spring Data JPA · PostgreSQL 16 ·
+Flyway · Redis 7 · springdoc-openapi · JUnit 5 · Testcontainers · Docker Compose ·
+GitHub Actions
 
----
+## Run it
 
-### 1. Clone o projeto
+Only Docker is needed:
 
 ```bash
-git clone https://github.com/trindadeeesx/stocksentry.git
-cd stocksentry
+docker compose up --build
 ```
 
----
-
-### 2. Configurar variáveis
-
-Crie um `application-local.yml` ou configure variáveis de ambiente:
-
-```yaml
-spring:
-  datasource:
-    url: jdbc:postgresql://localhost:5432/stocksentry
-    username: postgres
-    password: postgres
-
-security:
-  jwt:
-    secret: SUA_SECRET_AQUI
-    expiration: 86400000
-
-resend:
-  api-key: SUA_API_KEY
-  from: no-reply@seudominio.com
-
-vapid:
-  public-key: SUA_PUBLIC_KEY
-  private-key: SUA_PRIVATE_KEY
-  subject: mailto:voce@email.com
-```
-
----
-
-### 3. Rodar
+The API starts on `http://localhost:8080` with PostgreSQL and Redis. Create a company and
+its admin user, then log in:
 
 ```bash
-./mvnw spring-boot:run
+curl -X POST localhost:8080/api/v1/auth/register -H 'Content-Type: application/json' \
+  -d '{"tenantName":"Demo Store","tenantSlug":"demo-store","name":"Admin","email":"admin@demo.com","password":"change-me-123"}'
 ```
 
-ou
+E-mail and push providers are disabled by default. To enable them, put `RESEND_API_KEY`,
+`RESEND_FROM`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `JWT_SECRET` in a `.env` file.
+
+For development from an IDE, start only the infrastructure with
+`docker compose up postgres redis` and create `src/main/resources/application-local.yml`
+with the datasource and the secrets above.
+
+## Tests
 
 ```bash
-mvn spring-boot:run
+./mvnw verify
 ```
 
----
+- **Unit tests** cover services, the alert cooldown, rate limiting, SSE tickets and the error
+  contract.
+- **Integration tests** boot the whole application against PostgreSQL and Redis containers
+  (Testcontainers): context startup, the concurrency guarantees above and the OpenAPI export.
+  Without Docker on the machine they are skipped; CI always runs them.
 
-## 📡 Endpoints principais
+CI also builds the Docker image, starts the full Compose stack and checks `/actuator/health`.
 
-### Auth
+## Main endpoints
 
-```http
-POST /api/v1/auth/register
-POST /api/v1/auth/login
-```
+| Area | Endpoints |
+|---|---|
+| Auth | `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `GET /api/v1/auth/me` |
+| Users (admin) | `POST /api/v1/users`, `GET /api/v1/users` |
+| Products | CRUD on `/api/v1/products`, `PATCH /{id}/min-stock`, `GET /critical`, `GET /out-of-stock` |
+| Stock | `POST /api/v1/products/{id}/movements`, `GET /api/v1/products/{id}/movements`, `GET /api/v1/movements` |
+| Alerts | `/api/v1/alerts/config`, `GET /api/v1/alerts/history`, `POST /api/v1/alerts/report?days=7\|30` |
+| Real time | `POST /api/v1/events/ticket`, `GET /api/v1/events?ticket=…`, `/api/v1/push/*` |
 
----
-
-### Produtos
-
-```http
-POST   /api/v1/products
-GET    /api/v1/products
-GET    /api/v1/products/{id}
-PUT    /api/v1/products/{id}
-DELETE /api/v1/products/{id}
-DELETE /api/v1/products/{id}/hard
-GET    /api/v1/products/critical
-GET    /api/v1/products/out-of-stock
-```
-
----
-
-### Estoque
-
-```http
-POST /api/v1/products/{productId}/movements
-GET  /api/v1/products/{productId}/movements
-GET  /api/v1/movements
-```
-
----
-
-### Alertas
-
-```http
-POST   /api/v1/alerts/config
-GET    /api/v1/alerts/config
-DELETE /api/v1/alerts/config/{id}
-GET    /api/v1/alerts/history
-```
-
----
-
-### Push
-
-```http
-GET    /api/v1/push/vapid-key
-POST   /api/v1/push/subscribe
-DELETE /api/v1/push/subscribe
-```
-
----
-
-## 🔐 Autenticação
-
-Utiliza JWT.
-
-Após login:
-
-```http
-Authorization: Bearer SEU_TOKEN
-```
-
----
-
-## 📊 Observabilidade
-
-Health check: (em progresso)
-
-```http
-GET /actuator/health
-```
-
----
-
-## 🧠 Arquitetura
-
-* Separação por camadas:
-
-    * `application` (regras de negócio)
-    * `domain` (modelo)
-    * `infraestructure` (infra)
-    * `web` (controllers)
-
-* Uso de eventos:
-
-    * `StockBelowMinEvent` para desacoplar alertas
-
----
-
-## 📌 Próximos passos
-
-* Melhorar sistema de alertas (evitar spam)
-* Implementar controle mais robusto de multi-tenant
-* Adicionar retry e fila para notificações
+Errors always come back as `{"error": "…"}` with a consistent status mapping (404, 409, 422,
+429, 502…). The full contract is in the [API reference](https://trindadeeesx.github.io/stocksentry/).

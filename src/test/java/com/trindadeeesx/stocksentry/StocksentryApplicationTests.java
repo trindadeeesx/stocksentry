@@ -1,9 +1,9 @@
 package com.trindadeeesx.stocksentry;
 
+import com.trindadeeesx.stocksentry.support.IntegrationTest;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
 
-@SpringBootTest
+@IntegrationTest
 class StocksentryApplicationTests {
 
 	@Test
