@@ -7,10 +7,14 @@ import io.swagger.v3.oas.models.info.License;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 import io.swagger.v3.oas.models.tags.Tag;
+import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Metadados do contrato OpenAPI. O JSON gerado em /v3/api-docs é exportado no CI
@@ -20,6 +24,10 @@ import java.util.List;
 public class OpenApiConfig {
 
     private static final String BEARER = "bearerAuth";
+
+    /** Ordem dos grupos na documentação: do cadastro ao tempo real. */
+    private static final List<String> TAG_ORDER = List.of(
+            "Auth", "Users", "Products", "Stock movements", "Alerts", "Real-time events", "Web Push");
 
     private static final String DESCRIPTION = """
             Multi-tenant inventory control with critical-stock alerts by e-mail, Web Push \
@@ -56,18 +64,29 @@ public class OpenApiConfig {
                         .version("v1")
                         .description(DESCRIPTION)
                         .license(new License().name("MIT")))
-                .tags(List.of(
-                        new Tag().name("Auth"),
-                        new Tag().name("Users"),
-                        new Tag().name("Products"),
-                        new Tag().name("Stock movements"),
-                        new Tag().name("Alerts"),
-                        new Tag().name("Real-time events"),
-                        new Tag().name("Web Push")))
                 .components(new Components().addSecuritySchemes(BEARER, new SecurityScheme()
                         .type(SecurityScheme.Type.HTTP)
                         .scheme("bearer")
                         .bearerFormat("JWT")))
                 .addSecurityItem(new SecurityRequirement().addList(BEARER));
+    }
+    /** Junta as tags repetidas (uma por endpoint) e ordena os grupos pelo fluxo de uso. */
+    @Bean
+    public OpenApiCustomizer orderedTags() {
+        return openApi -> {
+            if (openApi.getTags() == null) {
+                return;
+            }
+            Map<String, Tag> byName = new LinkedHashMap<>();
+            for (Tag tag : openApi.getTags()) {
+                byName.merge(tag.getName(), tag, (kept, other) -> kept.getDescription() != null ? kept : other);
+            }
+            openApi.setTags(byName.values().stream()
+                    .sorted(Comparator.comparingInt(tag -> {
+                        int index = TAG_ORDER.indexOf(tag.getName());
+                        return index < 0 ? TAG_ORDER.size() : index;
+                    }))
+                    .toList());
+        };
     }
 }
