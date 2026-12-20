@@ -1,5 +1,8 @@
 package com.trindadeeesx.stocksentry.web.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import com.trindadeeesx.stocksentry.application.common.NotFoundException;
 import com.trindadeeesx.stocksentry.application.auth.AuthService;
 import com.trindadeeesx.stocksentry.application.common.RateLimiter;
@@ -23,6 +26,7 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
 
+@Tag(name = "Auth", description = "Sign up, log in and read the current user.")
 @RestController
 @RequestMapping("/api/v1/auth")
 @RequiredArgsConstructor
@@ -32,11 +36,15 @@ public class AuthController {
     private final SecurityUtils securityUtils;
     private final RateLimiter rateLimiter;
 
+    @Operation(summary = "Log in", description = "Exchanges e-mail and password for a JWT.")
+    @SecurityRequirements
     @PostMapping("/login")
     public AuthResponse login(@RequestBody @Valid LoginRequest request) {
         return authService.login(request);
     }
 
+    @Operation(summary = "Sign up a company", description = "Creates the company (tenant) and its first ADMIN user, and returns a JWT. Limited to 5 sign-ups per IP per hour.")
+    @SecurityRequirements
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
     public AuthResponse register(@RequestBody @Valid RegisterRequest request, HttpServletRequest http) {
@@ -47,6 +55,7 @@ public class AuthController {
         return authService.register(request);
     }
 
+    @Operation(summary = "Current user", description = "Returns the authenticated user and their company.")
     @GetMapping("/me")
     public ResponseEntity<Map<String, Object>> me() {
         User u = userRepository.findById(securityUtils.getCurrentUserId())

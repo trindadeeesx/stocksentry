@@ -1,5 +1,8 @@
 package com.trindadeeesx.stocksentry.web.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import com.trindadeeesx.stocksentry.application.common.TooManyRequestsException;
 import com.trindadeeesx.stocksentry.application.events.SseHub;
 import com.trindadeeesx.stocksentry.application.events.SseTicketService;
@@ -19,6 +22,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.Map;
 
+@Tag(name = "Real-time events", description = "Server-Sent Events stream with `alert`, `config` and `heartbeat` events.")
 @RestController
 @RequestMapping("/api/v1/events")
 @RequiredArgsConstructor
@@ -29,6 +33,7 @@ public class EventsController {
     private final SecurityUtils securityUtils;
 
     /** Autenticado pelo JWT normal. Devolve um ticket de 30s e uso único. */
+    @Operation(summary = "Get a stream ticket", description = "Single-use ticket valid for 30 seconds, so the JWT never goes in a URL. Up to 5 pending tickets per user.")
     @PostMapping("/ticket")
     public Map<String, String> ticket() {
         User user = securityUtils.getCurrentUser();
@@ -36,6 +41,8 @@ public class EventsController {
     }
 
     /** Público no SecurityConfig: o ticket é a autenticação. */
+    @Operation(summary = "Open the event stream", description = "Opens the SSE stream with a ticket from `POST /events/ticket`. Up to 50 streams per company; heartbeat every 25 s.")
+    @SecurityRequirements
     @GetMapping(produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream(@RequestParam(required = false) String ticket) {
         TicketOwner owner = ticketService.consume(ticket)

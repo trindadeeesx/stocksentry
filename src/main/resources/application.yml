@@ -15,3 +15,8 @@ server:
   port: 8080  # Atrás do proxy (Railway), o IP real vem do X-Forwarded-For. "native" usa o
   # RemoteIpValve do Tomcat, que só confia em proxies de rede interna.
   forward-headers-strategy: native
+
+springdoc:
+  # Os erros estão documentados uma vez na descrição da API, em vez de repetidos
+  # em toda operação a partir do @RestControllerAdvice.
+  override-with-generic-response: false
