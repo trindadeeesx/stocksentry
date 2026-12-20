@@ -1,0 +1,14 @@
+# Valores falsos só para os testes de integração. Banco e Redis vêm do Testcontainers.
+security:
+  jwt:
+    secret: dGVzdC1zZWNyZXQtdGVzdC1zZWNyZXQtdGVzdC1zZWNyZXQtdGVzdC1zZWNyZXQ=
+    expiration: 3600000
+
+resend:
+  api-key: re_test_dummy
+  from: StockSentry <alertas@example.com>
+
+vapid:
+  public-key: test-public-key
+  private-key: test-private-key
+  subject: mailto:dev@example.com
