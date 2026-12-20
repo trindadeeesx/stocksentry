@@ -32,6 +32,8 @@ class OpenApiExportIntegrationTest {
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(response.body()).contains("\"/api/v1/products\"", "bearerAuth");
+        // Cada grupo aparece uma vez só na lista de tags, já com a descrição.
+        assertThat(response.body().split("\"name\":\"Stock movements\"", -1)).hasSize(2);
 
         Path out = Path.of("target", "openapi", "openapi.json");
         Files.createDirectories(out.getParent());
